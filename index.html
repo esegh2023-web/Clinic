@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><title>إدارة العيادة</title>
+<meta name="claude:search" content="برنامج عربي لإدارة عيادة: تسجيل المرضى والمواعيد والكشوفات والتحصيل. A simple Arabic clinic management app with patients, appointments, visit notes and daily income.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f7f7;--card:#fff;--ink:#12302f;--mute:#5a7371;--line:#cfdedc;--acc:#0b6e69;--on:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1c1c;--card:#172827;--ink:#e5f0ee;--mute:#9bb3b0;--line:#2c4442;--acc:#5cc6bd;--on:#062321;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1c1c;--card:#172827;--ink:#e5f0ee;--mute:#9bb3b0;--line:#2c4442;--acc:#5cc6bd;--on:#062321;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",Tahoma,sans-serif}
+main{max-width:640px;margin:auto;padding:16px 16px 90px}h1{font-size:1.4rem;margin:0}h2{font-size:1.05rem}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));background:var(--card);border-top:1px solid var(--line)}nav button{flex:1;border:0;padding:8px 2px;font-size:.85rem}
+summary{cursor:pointer;font-weight:700}form{margin-top:8px}label{font-size:.9rem}.tile{display:block;width:100%;text-align:start;margin:8px 0;padding:14px}
+#rx{background:#fff;color:#000;border:1px solid #999;border-radius:8px;padding:20px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media print{h1,nav,#msg,#v>:not(#rx){display:none!important}#rx{border:0}}
+button,input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}.p,nav [aria-current=true]{background:var(--acc);color:var(--on);border-color:var(--acc)}
+form{display:grid;gap:8px;margin-bottom:16px}
+.row{background:var(--card);border-bottom:1px solid var(--line);padding:10px;display:flex;justify-content:space-between;gap:8px;align-items:center;white-space:pre-wrap;overflow-wrap:anywhere}
+small,#msg{color:var(--mute)}
+</style></head><body><main>
+<h1>إدارة العيادة</h1><div id="msg" role="status">جاري تحميل البيانات…</div>
+<button id="role"></button><nav></nav><section id="v"></section></main>
+<script>
+const $=s=>document.querySelector(s),tabs={appts:'المواعيد',patients:'المرضى',visits:'الكشف والروشتة',labs:'التحاليل',scans:'الأشعة',money:'الحسابات'};
+const data={patients:[],appts:[],visits:[],tests:[],expenses:[]};let role='sec',tab='home',db,base,ready=false;
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const el=(t,txt,p)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(p)p.append(e);return e};
+const name=id=>data.patients.find(p=>p.id===id)?.name||'—';
+function form(fields,btn,save){
+ const w=el('details',null,$('#v'));el('summary','+ '+btn,w);const f=el('form',null,w);
+ for(const [k,label,type,req] of fields){
+  let i;
+  if(type?.c){const d=el('details',null,f);el('summary',label,d);type.c.forEach(t=>{const l=el('label',null,d);l.style.display='block';const c=el('input',null,l);c.type='checkbox';c.name=k;c.value=t;l.append(' '+t)});continue}
+  el('label',label+(req?' *':''),f);
+  if(Array.isArray(type)){i=el('select',null,f);type.forEach(t=>el('option',t,i))}
+  else if(type==='patient'){i=el('select',null,f);el('option','اختار المريض',i).value='';data.patients.forEach(p=>el('option',p.name+' '+(p.phone||''),i).value=p.id)}
+  else{i=el(type==='area'?'textarea':'input',null,f);if(type!=='area')i.type=type;i.placeholder=label;if(type==='date')i.value=today();if(type==='number')i.min=0}
+  i.name=k;i.required=!!req;i.setAttribute('aria-label',label);
+ }
+ const b=el('button',btn,f);b.className='p';b.disabled=!ready;
+ f.onsubmit=async e=>{e.preventDefault();b.disabled=true;
+  try{const fd=new FormData(f),o=Object.fromEntries(fd);for(const [k,,t] of fields)if(t?.c)o[k]=fd.getAll(k).join('، ');await save(o);f.reset();render()}
+  catch(x){$('#msg').textContent='الحفظ ما تمش، جرّب تاني.';b.disabled=false}};
+}
+const add=(c,o)=>db.doc(base+c+'/'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)).set(o);
+function row(text,action,fn){const r=el('div',null,$('#v'));r.className='row';el('span',text,r);if(action){const b=el('button',action,r);b.onclick=fn}}
+function render(){
+ const n=$('nav');n.textContent='';
+ for(const [k,t] of [['home','الرئيسية'],['appts','الحجوزات'],['patients','المرضى'],['money','التقارير'],['more','المزيد']].filter(x=>role==='doc'||x[0]!=='more')){const b=el('button',t,n);b.setAttribute('aria-current',k===tab||(k==='more'&&['visits','labs','scans'].includes(tab)));b.onclick=()=>go(k)}
+ draw();
+}
+let q='';
+const warn=t=>$('#msg').textContent=t;
+function showRx(x){
+ $('#rx')?.remove();const p=data.patients.find(p=>p.id===x.patient)||{};
+ const d=el('div',null,$('#v'));d.id='rx';
+ let head='';try{head=localStorage.getItem('head')||''}catch(e){}
+ const h=el('div',head||'اسم الدكتور والعيادة',d);h.contentEditable=true;h.setAttribute('aria-label','بيانات الدكتور والعيادة');h.style.fontWeight=700;h.oninput=()=>{try{localStorage.setItem('head',h.innerText)}catch(e){}};
+ el('hr',null,d);el('div','المريض: '+(p.name||'—')+'\nالسن: '+(p.age||'—')+'\nالتاريخ: '+x.date,d);
+ el('button','طباعة',$('#v')).onclick=()=>print();el('h2','℞',d);el('div',x.rx||'',d);d.scrollIntoView();
+}
+function tests(kind,label){
+ form([['patient','المريض','patient',1],['date','التاريخ','date',1],['title','اسم '+label,'text',1],['result','النتيجة / التقرير (ممكن تضيفها بعدين)','area']],'إضافة '+label,o=>add('tests',{...o,kind}));
+ const a=data.tests.filter(x=>x.kind===kind).sort((a,b)=>b.date.localeCompare(a.date));
+ if(!a.length)el('small','لسه مفيش حاجة متسجلة.',$('#v'));
+ a.forEach(x=>{const d=el('details',null,$('#v'));d.className='row';d.style.display='block';
+  el('summary',x.date+'  '+name(x.patient)+' — '+x.title+(x.result?'':' (مستني النتيجة)'),d);
+  const t=el('textarea',null,d);t.value=x.result||'';t.setAttribute('aria-label','النتيجة');t.style.width='100%';
+  el('button','حفظ النتيجة',d).onclick=async()=>{try{await db.doc(base+'tests/'+x.id).update({result:t.value});warn('النتيجة اتحفظت.')}catch(e){warn('الحفظ ما تمش.')}};
+ });
+}
+function go(t,open){tab=t;render();if(open)$('#v details').open=true;scrollTo(0,0)}
+function tile(t,to,open){const b=el('button',t,$('#v'));b.className='tile';b.onclick=()=>go(to,open)}
+function draw(){
+ const v=$('#v');v.textContent='';
+ if(tab==='home'){
+  el('h2',new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'}),v);
+  row('حجوزات النهارده: '+data.appts.filter(x=>x.date===today()).length+'\nإجمالي المرضى: '+data.patients.length+'\nتحصيل النهارده: '+data.visits.filter(x=>x.date===today()).reduce((s,x)=>s+Number(x.fee||0),0)+' جنيه');
+  tile('+ إضافة مريض','patients',1);tile('+ إضافة حجز','appts',1);if(role==='doc')tile('تسجيل كشف وروشتة','visits',1);
+ }else if(tab==='more'){tile('الكشف والروشتة','visits');tile('التحاليل','labs');tile('الأشعة','scans');
+ }else if(tab==='patients'){
+  form([['name','اسم المريض','text',1],['phone','رقم الموبايل','tel'],['age','السن بالسنين','number'],['months','وشهور','number'],['sex','النوع',['ذكر','أنثى']],['email','البريد الإلكتروني','email'],['nid','الرقم القومي','text'],['address','العنوان','text'],['first','تاريخ أول زيارة','date'],['source','مصدر الإحالة','text'],['history','التاريخ المرضي',{c:['السكر','الضغط','أمراض القلب','الربو','أمراض الكلى','أمراض الكبد','الدرن (TB)']}],['surgery','تاريخ العمليات',{c:['الزائدة','المرارة','الفتق','قلب مفتوح','غضروف','ولادة قيصرية']}],['notes','حساسية / ملاحظات','area']],'إضافة مريض',o=>add('patients',o));
+  const s=el('input',null,v);s.placeholder='بحث بالاسم أو الموبايل';s.value=q;const box=el('div',null,v);
+  const list=()=>{box.textContent='';data.patients.filter(p=>(p.name+p.phone).includes(q)).forEach(p=>{const d=el('details',null,box);d.className='row';d.style.display='block';el('summary',p.name+'  '+(p.phone||''),d);el('div',[['السن',p.age],['شهور',p.months],['النوع',p.sex],['الرقم القومي',p.nid],['العنوان',p.address],['البريد',p.email],['أول زيارة',p.first],['الإحالة',p.source],['التاريخ المرضي',p.history],['العمليات',p.surgery],['ملاحظات',p.notes]].filter(x=>x[1]).map(x=>x.join(': ')).join('\n'),d);(role==='doc'?data.visits:[]).filter(x=>x.patient===p.id&&!x.pay).forEach(x=>el('div',x.date+': '+x.diagnosis+'\n'+x.rx,d));(role==='doc'?data.tests:[]).filter(x=>x.patient===p.id).forEach(x=>el('div',x.date+': '+x.title+' — '+(x.result||'مستني النتيجة'),d))})};
+  s.oninput=()=>{q=s.value;list()};list();
+ }else if(tab==='appts'){
+  form([['patient','المريض','patient',1],['date','التاريخ','date',1],['time','الساعة','time',1],['branch','الفرع','text'],['service','الخدمة',['كشف','استشارة','متابعة','إجراء'],1],['assistant','المساعد','text'],['here','المريض متواجد؟',['لا','نعم']],['notes','الملاحظات','area']],'حجز موعد',o=>add('appts',o));
+  el('h2','المواعيد من النهارده',v);
+  const a=data.appts.filter(x=>x.date>=today()).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  if(!a.length)el('small','مفيش مواعيد. ضيف مريض الأول وبعدين احجزله.',v);
+  a.forEach(x=>row(x.date+'  '+x.time+'  '+name(x.patient)+'\n'+[x.service,x.branch,x.assistant,x.here==='نعم'?'متواجد':'',x.notes].filter(Boolean).join('، '),'إلغاء',async()=>{try{await db.doc(base+'appts/'+x.id).delete()}catch(e){$('#msg').textContent='الإلغاء ما تمش.'}}));
+ }else if(tab==='visits'){
+  form([['patient','المريض','patient',1],['date','التاريخ','date',1],['diagnosis','التشخيص','area',1],['rx','الروشتة / العلاج','area'],['fee','المبلغ المدفوع','number',1]],'حفظ الكشف',o=>add('visits',o));
+  el('h2','آخر الكشوفات',v);
+  data.visits.filter(x=>!x.pay).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).forEach(x=>row(x.date+'  '+name(x.patient),'الروشتة',()=>showRx(x)));
+ }else if(tab==='labs'){tests('lab','تحليل');
+ }else if(tab==='scans'){tests('scan','أشعة');
+ }else if(role==='sec'){
+  form([['patient','المريض','patient',1],['fee','المبلغ','number',1]],'تسجيل تحصيل',o=>add('visits',{...o,date:today(),pay:true,diagnosis:'',rx:''}));
+  const t=data.visits.filter(x=>x.date===today());row('دخل النهارده: '+t.reduce((a,x)=>a+Number(x.fee||0),0)+' جنيه');t.forEach(x=>row(name(x.patient)+'  '+x.fee+' جنيه'));
+ }else{
+  el('button','حفظ نسخة احتياطية',v).onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='clinic-'+today()+'.json';a.click()};
+  form([['title','بند المصروف','text',1],['amount','المبلغ','number',1],['date','التاريخ','date',1]],'إضافة مصروف',o=>add('expenses',o));
+  const sum=f=>data.visits.filter(f).reduce((s,x)=>s+Number(x.fee||0),0);
+  row('دخل النهارده: '+sum(x=>x.date===today())+' جنيه');
+  const m=x=>x.date.startsWith(today().slice(0,7)),out=data.expenses.filter(m).reduce((s,x)=>s+Number(x.amount),0);
+  row('دخل الشهر: '+sum(m)+' جنيه\nمصروفات الشهر: '+out+' جنيه\nالصافي: '+(sum(m)-out)+' جنيه');
+  data.expenses.filter(m).forEach(x=>row(x.date+'  مصروف: '+x.title+'  '+x.amount+' جنيه'));
+  el('h2','المدفوع من المرضى',v);
+  data.visits.slice().sort((a,b)=>b.date.localeCompare(a.date)).forEach(x=>row(x.date+'  '+name(x.patient)+'  '+x.fee+' جنيه'));
+ }
+}
+let broken=false;
+function load(){try{const x=JSON.parse(localStorage.getItem('clinic')||'{}');for(const c in data)data[c]=x[c]||[]}catch(e){broken=true}}
+db={doc(p){const [c,id]=p.split('/');const save=a=>{localStorage.setItem('clinic',JSON.stringify({...data,[c]:a}));data[c]=a};
+ return{set:async o=>save([...data[c],{...o,id}]),update:async o=>save(data[c].map(x=>x.id===id?{...x,...o}:x)),delete:async()=>{save(data[c].filter(x=>x.id!==id));draw()}}}};
+base='';load();ready=!broken;$('#msg').textContent=broken?'تعذر قراءة البيانات، الحفظ متوقف.':'';
+const rb=$('#role'),label=()=>rb.textContent=role==='sec'?'السكرتارية — دخول الدكتور':'الدكتور — خروج';
+rb.onclick=()=>{if(role==='doc')role='sec';else{let pin=localStorage.getItem('pin');const t=prompt(pin?'الرقم السري للدكتور':'اختار رقم سري للدكتور');if(!t)return;if(!pin)localStorage.setItem('pin',t);else if(t!==pin)return alert('الرقم غلط');role='doc'}tab='home';label();render()};
+addEventListener('storage',()=>{load();render()});label();render();
+navigator.serviceWorker?.register('sw.js');
+</script></body></html>
