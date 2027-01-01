@@ -44,8 +44,11 @@ aside button{display:block;width:100%;margin:6px 0;text-align:start}#sh{position
 .q{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0}.q.first,.q.drag{border-color:var(--acc);border-width:2px}.q.drag{opacity:.85;box-shadow:0 6px 18px #0003}
 .q .name{flex:1;border:0;background:none;text-align:start;font-weight:700;padding:4px 0;min-width:0}.q .ico{flex:none;border:0;background:var(--soft);border-radius:50%;width:38px;height:38px;padding:0}.q .grip{flex:none;touch-action:none;cursor:grab;font-size:1.4rem;padding:0 8px;color:var(--mute);user-select:none}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips span{background:var(--soft);border-radius:8px;padding:3px 10px;font-size:.85rem}.q .foot2{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:8px}.wait{color:#1e8a4c}
+.visitbar{position:sticky;top:calc(62px + env(safe-area-inset-top,0px));z-index:1;background:var(--bg);padding:6px 0}.visitbar h2{margin:0;min-width:0}.visitbar button{flex:none}
+.chip{background:var(--soft);border-radius:10px;padding:8px 10px;font-weight:700;direction:ltr;flex:none}.chip.over,.clock.over{background:var(--bad);color:#fff;border-radius:10px}
+#alarm{position:fixed;left:12px;right:12px;top:calc(70px + env(safe-area-inset-top,0px));z-index:5;background:var(--card);border:3px solid var(--bad);border-radius:16px;padding:14px;box-shadow:0 10px 30px #0005;text-align:center}#alarm b{color:var(--bad);display:block;font-size:1.15rem}#alarm .row{margin-top:10px}
 @page{size:A5;margin:0}
-@media print{html,body{margin:0;padding:0;background:#fff}body>header,nav,aside,#sh,#v:has(.sheet)>:not(.sheet),#v button,#v details,#v .tabs{display:none!important}main{padding:0;margin:0;max-width:none}.sheet{width:148mm;margin:0}#paper{box-shadow:none;height:209mm;aspect-ratio:auto}}
+@media print{html,body{margin:0;padding:0;background:#fff}body>header,nav,aside,#sh,#alarm,.visitbar,#v:has(.sheet)>:not(.sheet),#v button,#v details,#v .tabs{display:none!important}main{padding:0;margin:0;max-width:none}.sheet{width:148mm;margin:0}#paper{box-shadow:none;height:209mm;aspect-ratio:auto}}
 </style></head><body>
 <header><button id="menu" aria-label="القائمة">☰</button><b id="title"></b><select id="branch" aria-label="الفرع" style="width:auto"></select></header>
 <main id="v"></main><nav></nav><aside></aside><div id="sh"></div>
@@ -77,7 +80,24 @@ try{started=JSON.parse(get('visitStart','0'))||0}catch(e){}
 if(started&&new Date(started.at).toDateString()!==new Date().toDateString())started=0;
 const setStarted=x=>{started=x;try{localStorage.setItem('visitStart',JSON.stringify(x))}catch(e){}};
 const clockText=()=>{const n=Math.max(0,Math.floor((Date.now()-started.at)/1e3));return [n/3600,n/60%60,n%60].map(x=>String(Math.floor(x)).padStart(2,'0')).join(':')};
-setInterval(()=>{const c=document.querySelector('#clock');if(c&&started)c.textContent=clockText();document.querySelectorAll('[data-since]').forEach(e=>e.textContent=mins(+e.dataset.since))},1000);
+const LIM=()=>({exam:+get('minExam','15')||15,follow:+get('minFollow','8')||8});
+const limitFor=a=>{const names=a?itemsOf(a).map(i=>i.name||''):[];if(!names.length||names.some(n=>n.includes('كشف')))return LIM().exam;return names.some(n=>/استشار|[إا]عاد|متابع/.test(n)&&!n.includes('محلول'))?LIM().follow:LIM().exam};
+let audio=null;
+const wake=()=>{try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume()}catch(e){}};
+addEventListener('pointerdown',()=>{if(started)wake()});
+function beep(){try{navigator.vibrate?.([400,200,400,200,400])}catch(e){}if(!audio)return;for(let i=0;i<3;i++){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.45;o.frequency.value=880;g.gain.value=.3;o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.3)}}
+const over=()=>started&&Date.now()-started.at>=(started.limit||LIM().exam)*6e4;
+function startVisit(id){if(started&&started.id!==id&&!confirm('فيه كشف شغال لمريض تاني ('+pat(started.id).name+'). تبدأ كشف جديد؟'))return false;closeAlarm();wake();setStarted({id,at:Date.now(),limit:limitFor(data.appts.find(x=>x.patient===id&&x.date===day()&&!x.status))});return true}
+function finishVisit(ap){if(ap)upd('appts',ap.id,{status:'done',duration:Math.max(1,Math.round((Date.now()-started.at)/6e4))});closeAlarm();setStarted(0)}
+function extend(n){const used=Math.floor((Date.now()-started.at)/6e4);closeAlarm();setStarted({...started,limit:Math.max(started.limit||LIM().exam,used)+n,rang:0});draw()}
+function closeAlarm(){document.querySelector('#alarm')?.remove()}
+function ring(){const a=el('div',null,document.body);a.id='alarm';a.setAttribute('role','alert');el('b','⏰ وقت الكشف خلص',a);el('div',pat(started.id).name+'، المدة '+started.limit+' دقيقة',a);const r=el('div',null,a,'row');btn(r,'مد 5 دقايق',()=>extend(5),'p');btn(r,'مد 10 دقايق',()=>extend(10),'p');btn(r,'تمام',closeAlarm);beep()}
+function tick(){
+ if(!started){closeAlarm();return}
+ const late=over();document.querySelectorAll('#clock').forEach(c=>{c.textContent=clockText();c.classList.toggle('over',late)});
+ if(late&&!started.rang&&role==='doc'){setStarted({...started,rang:1});ring()}
+}
+setInterval(()=>{tick();document.querySelectorAll('[data-since]').forEach(e=>e.textContent=mins(+e.dataset.since))},1000);
 const mins=t=>Math.max(0,Math.floor((Date.now()-t)/6e4))+' دقيقة';
 const byQueue=(a,b)=>(get('qsort','manual')==='manual'?(a.order??1e9)-(b.order??1e9):0)||a.time.localeCompare(b.time);
 
@@ -191,13 +211,14 @@ const saveVisit=o=>{const c=todayVisit();if(c)upd('visits',c.id,o);else add('vis
 let section='follow';
 function file(){
  const p=pat(pid);if(!p.id)return go('patients');
- const h=el('div',null,v,'head');el('h2',p.name,h);
+ const h=el('div',null,v,'head visitbar');el('h2',p.name,h);
  const ap=data.appts.find(x=>x.patient===pid&&x.date===day()&&!x.status);
  const q=data.appts.filter(x=>x.date===day()&&x.status!=='cancelled'&&inB(x)).sort(byQueue),at=q.findIndex(x=>x.patient===pid);
  if(at>=0){const w=el('div',null,v,'row'),move=(n,t)=>{const x=q[n],b=btn(w,t,()=>{section='follow';go('file',x.patient)});b.disabled=!x};move(at-1,'‹ السابق');el('small','الحجز '+(at+1)+' من '+q.length+waited(q[at]),w);move(at+1,'التالي ›')}
- const startFor=id=>setStarted({id,at:Date.now()});
- if(!started||started.id!==pid)btn(h,'بدء الكشف',()=>{startFor(pid);draw()},'p');
- else{btn(h,'إنهاء الكشف',()=>{if(ap)upd('appts',ap.id,{status:'done'});setStarted(0);const next=get('autonext','')==='1'&&[...q.slice(at+1),...q.slice(0,Math.max(0,at))].find(x=>!x.status&&x.patient!==pid&&x.here==='نعم');if(next){section='follow';startFor(next.patient);go('file',next.patient)}else go('room')},'p');const k=el('div',clockText(),v,'clock');k.id='clock'}
+ if(!started||started.id!==pid)btn(h,'▶ ابدأ الكشف',()=>{if(startVisit(pid))draw()},'p');
+ else{const box=el('div',null,h,'row');box.style.flexWrap='nowrap';const k=el('span',clockText(),box,'chip'+(over()?' over':''));k.id='clock';
+  btn(box,'إنهاء الكشف',()=>{finishVisit(ap);const next=get('autonext','')==='1'&&[...q.slice(at+1),...q.slice(0,Math.max(0,at))].find(x=>!x.status&&x.patient!==pid&&x.here==='نعم');if(next){section='follow';startVisit(next.patient);go('file',next.patient)}else go('room')},'p');
+  const e=el('div',null,v,'row');el('small','مدة الكشف '+started.limit+' دقيقة',e);btn(e,'+5 د',()=>extend(5));btn(e,'+10 د',()=>extend(10))}
  const d=el('details',null,card());el('summary','حجوزات النهارده ('+q.length+')',d);
  const group=(title,rows)=>{if(!rows.length)return;el('label',title,d);rows.forEach(x=>btn(d,x.time+'  '+pat(x.patient).name+'، '+x.service+(x.status==='done'?'، مكتمل':waited(x)),()=>{section='follow';go('file',x.patient)},'wide'))};
  if(at>=0){group('الحجز الحالي',[q[at]]);group('الحجوزات التالية',q.slice(at+1));group('الحجوزات السابقة',q.slice(0,at))}else group('الحجوزات',q);
@@ -217,7 +238,7 @@ function file(){
      const set=a=>{upd('visits',x.id,{[k]:a.join('\n')});draw()};
      btn(acts,'✏️',()=>{const n=prompt('تعديل',t);if(n===null||!n.trim())return;const a=[...rows];a[i]=n.trim();set(a)},'mini').setAttribute('aria-label','تعديل '+t);
      btn(acts,'×',()=>{if(confirm('متأكد من الحذف؟'))set(rows.filter((_,j)=>j!==i))},'bad mini').setAttribute('aria-label','حذف '+t)})})}
- }else if(section==='appts'){data.appts.filter(x=>x.patient===pid).sort((a,b)=>b.date.localeCompare(a.date)).forEach(x=>el('div',[x.date,x.time,x.service].join('، '),card()))}
+ }else if(section==='appts'){data.appts.filter(x=>x.patient===pid).sort((a,b)=>b.date.localeCompare(a.date)).forEach(x=>el('div',[x.date,x.time,x.service,x.duration?'مدة الكشف '+x.duration+' دقيقة':''].filter(Boolean).join('، '),card()))}
  else if(section==='measure'){const a=data.appts.filter(x=>x.patient===pid&&(x.weight||x.bp));if(!a.length)el('small','لا توجد قياسات',v);a.forEach(x=>el('div',x.date+': الوزن '+(x.weight||'—')+'، الضغط '+(x.bp||'—'),card()))}
  else tests(section,pid);
 }
@@ -384,7 +405,7 @@ function room(){
  const all=data.appts.filter(x=>x.date===d0&&x.status!=='cancelled'&&inB(x)).sort(byQueue),cur=today&&started?all.find(x=>x.patient===started.id&&!x.status):null,next=all.filter(x=>!x.status&&x!==cur),prev=all.filter(x=>x.status==='done');
  const hd=el('div',null,v,'head');el('h2',(today?'حجوزات اليوم':'الحجوزات')+' ('+all.length+')',hd);btn(hd,'إضافة حجز',()=>{date=d0;go('newAppt','')},'p pill');
  const sw=el('label','بدء الحجز التالي تلقائيًا',v,'sw'),au=el('input',null,sw);au.type='checkbox';au.checked=get('autonext','')==='1';au.onchange=()=>{try{localStorage.setItem('autonext',au.checked?'1':'')}catch(e){}};
- const begin=x=>{setStarted({id:x.patient,at:Date.now()});section='follow';go('file',x.patient)};
+ const begin=x=>{if(!startVisit(x.patient))return;section='follow';go('file',x.patient)};
  const qcard=(x,box,o={})=>{const p=pat(x.patient),c=el('div',null,box,'q'+(o.first?' first':''));c.dataset.id=x.id;
   const top=el('div',null,c,'row'),more=el('div',null,null);top.style.flexWrap='nowrap';
   const ch=btn(top,'⌄',()=>more.hidden=!more.hidden,'ico');ch.setAttribute('aria-label','تفاصيل '+p.name);
@@ -396,13 +417,13 @@ function room(){
    g.onpointerup=g.onpointercancel=()=>{if(!c.classList.contains('drag'))return;const ids=[...box.querySelectorAll('.q')].map(n=>n.dataset.id);write('appts',data.appts.map(a=>ids.includes(a.id)?{...a,order:ids.indexOf(a.id)}:a));draw()}}
   const chips=el('div',null,c,'chips');itemsOf(x).forEach(i=>el('span',i.name,chips));
   const ft=el('div',null,c,'foot2');
-  if(x.status==='done'){el('span','مكتمل',ft);el('span',x.time,ft)}else if(x.here==='نعم'&&x.arrivedAt){el('span','وقت الانتظار',ft);const w=el('span',mins(x.arrivedAt),ft,'wait');w.dataset.since=x.arrivedAt}else{el('span','لسه ما وصلش',ft);el('span',x.time,ft)}
+  if(x.status==='done'){el('span','مكتمل'+(x.duration?'، مدة الكشف '+x.duration+' دقيقة':''),ft);el('span',x.time,ft)}else if(x.here==='نعم'&&x.arrivedAt){el('span','وقت الانتظار',ft);const w=el('span',mins(x.arrivedAt),ft,'wait');w.dataset.since=x.arrivedAt}else{el('span','لسه ما وصلش',ft);el('span',x.time,ft)}
   c.append(more);more.hidden=true;el('div',[x.time,x.branch,p.phone,x.paid?'مدفوع '+x.paid:'',x.notes].filter(Boolean).join('، '),more,'pre');
   if(!x.status){const a=el('div',null,more,'row');if(today&&!o.cur)btn(a,'بدء الكشف',()=>begin(x),'p');if(x.here!=='نعم')btn(a,'وصل',()=>{upd('appts',x.id,{here:'نعم',arrivedAt:Date.now()});draw()});btn(a,'إلغاء الحجز',()=>{if(confirm('تلغي الحجز؟ المبلغ المدفوع هيفضل مسجل في الحسابات.')){upd('appts',x.id,{status:'cancelled'});draw()}},'bad')}
  };
  if(today){el('h3','الحجز الحالي',v);
-  if(cur){const box=el('div',null,v);qcard(cur,box,{first:true,cur:true});const k=el('div',clockText(),v,'clock');k.id='clock';const a=el('div',null,v,'row');btn(a,'فتح الملف',()=>{section='follow';go('file',cur.patient)});
-   btn(a,'إنهاء الكشف',()=>{upd('appts',cur.id,{status:'done'});setStarted(0);const n=get('autonext','')==='1'&&next.find(x=>x.here==='نعم');if(n)begin(n);else draw()},'p')}
+  if(cur){const box=el('div',null,v);qcard(cur,box,{first:true,cur:true});const k=el('div',clockText(),v,'clock'+(over()?' over':''));k.id='clock';const e=el('div',null,v,'row');el('small','مدة الكشف '+started.limit+' دقيقة',e);btn(e,'+5 د',()=>extend(5));btn(e,'+10 د',()=>extend(10));const a=el('div',null,v,'row');btn(a,'فتح الملف',()=>{section='follow';go('file',cur.patient)});
+   btn(a,'إنهاء الكشف',()=>{finishVisit(cur);const n=get('autonext','')==='1'&&next.find(x=>x.here==='نعم');if(n)begin(n);else draw()},'p')}
   else el('div','⏸ لا يوجد حجز جارٍ حاليًا',v,'empty')}
  const section_=(title,open,set)=>{const d=el('details',null,v);d.open=open;el('summary',title,d);d.ontoggle=()=>set(d.open);return d};
  const nd=section_('الحجوزات التالية ('+next.length+')',openNext,o=>openNext=o),manual=get('qsort','manual')==='manual';
@@ -527,6 +548,8 @@ function settings(){
  el('h2','الإعدادات',v);
  const text=(k,label,def)=>{const c=card(),i=field(c,label,'area',get(k,def));btn(c,'حفظ',()=>{try{localStorage.setItem(k,i.value);alert('اتحفظ');draw()}catch(e){alert('الحفظ ما تمش')}},'wide')};
  text('cname','اسم العيادة','دكتور عماد الصباغ');
+ const tc=card('مدة الكشف (بالدقايق)'),me=field(tc,'الكشف','number',LIM().exam),mf=field(tc,'الاستشارة / الإعادة / المتابعة','number',LIM().follow);
+ btn(tc,'حفظ المدة',()=>{if(!(+me.value>0&&+mf.value>0))return alert('اكتب المدة بالدقايق');try{localStorage.setItem('minExam',me.value);localStorage.setItem('minFollow',mf.value);alert('اتحفظ')}catch(e){alert('الحفظ ما تمش')}},'wide p');
  const pics=card('تصميم الروشتة');for(const [k,t] of [['rxbg','صورة صفحة الروشتة كاملة (A5)']]){el('label',t,pics);const f=el('input',null,pics);f.type='file';f.accept='image/*';
   f.onchange=async()=>{try{const b=await createImageBitmap(f.files[0]),w=Math.min(1748,b.width),cv=el('canvas');cv.width=w;cv.height=Math.round(b.height*w/b.width);const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,cv.height);g.drawImage(b,0,0,w,cv.height);localStorage.setItem(k,cv.toDataURL('image/jpeg',.85));alert('اتحفظت')}catch(e){alert('الصورة ما اتحفظتش')}}}
  btn(pics,'رجوع للتصميم الأصلي',()=>{localStorage.removeItem('rxbg');alert('تم')},'wide');
