@@ -31,11 +31,11 @@ aside button{display:block;width:100%;margin:6px 0;text-align:start}#sh{position
 .acts{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px}.acts button{padding:8px 2px;font-size:.75rem}.acts span{display:block;font-size:1.3rem}
 .sheet{container-type:inline-size;margin:8px 0}
 #paper{position:relative;overflow:hidden;width:100%;aspect-ratio:148/210;background:#fff;color:#000;box-shadow:0 0 0 1px #999;direction:ltr;font-family:Arial,"IBM Plex Sans Arabic",sans-serif}
-#paper .hd,#paper .ft{position:absolute;left:0;width:100%;display:block}#paper .hd{top:0;height:47cqw}#paper .ft{bottom:0;height:28.4cqw}
-#paper .who{position:absolute;top:28cqw;left:4.5cqw;width:38cqw;font-size:2.5cqw}#paper .who div{display:flex;height:3.7cqw;align-items:center}#paper .who b{width:10cqw}#paper .who span{flex:1;text-align:center;border-bottom:1px solid #ccc;white-space:nowrap;overflow:hidden}
-#paper .body{position:absolute;top:44cqw;bottom:30cqw;left:12cqw;right:16cqw;overflow:hidden;font-size:2.7cqw;line-height:1.5}
+#paper .bg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#paper .who{position:absolute;left:14cqw;width:27cqw;height:3.1cqw;line-height:3.1cqw;font-size:2.6cqw;text-align:center;white-space:nowrap;overflow:hidden}
+#paper .body{position:absolute;top:48cqw;bottom:29cqw;left:8cqw;right:8cqw;overflow:hidden;font-size:2.7cqw;line-height:1.5}
 .med{border-bottom:1px solid #ccc;padding:.4em 0}.med b{display:block;text-align:left}.med div,.ext{direction:rtl;text-align:right}.ext{margin-top:.5em}
-#paper.plain .hd,#paper.plain .ft,#paper.plain .who b{visibility:hidden}#paper.plain .who span,#paper.plain .med{border-color:transparent}
+#paper.plain .bg{visibility:hidden}#paper.plain .med{border-color:transparent}
 @page{size:A5;margin:0}
 @media print{html,body{margin:0;padding:0;background:#fff}body>header,nav,aside,#sh,#v>:not(.sheet){display:none!important}main{padding:0;margin:0;max-width:none}.sheet{width:148mm;margin:0}#paper{box-shadow:none;height:209mm;aspect-ratio:auto}}
 </style></head><body>
@@ -243,18 +243,44 @@ function rxForm(){
  btn(v,'حفظ وإرسال واتساب',()=>{const x=save();if(x){whatsapp(x);go('file')}},'wide');
  actions('حفظ',()=>{if(save())go('file')},()=>{draft=null;go('file')});
 }
-function whatsapp(x){let n=(pat(x.patient).phone||'').replace(/\D/g,'');if(!n)return alert('مفيش رقم موبايل للمريض');if(n.startsWith('0'))n='2'+n;
- open('https://wa.me/'+n+'?text='+encodeURIComponent(get('head',get('cname',''))+'\n'+pat(x.patient).name+' — '+x.date+'\n\n'+[x.rx,...extras(x),x.rxNote].filter(Boolean).join('\n\n')),'_blank')}
+function openChat(x){let n=(pat(x.patient).phone||'').replace(/\D/g,'');if(!n)return alert('مفيش رقم موبايل للمريض');if(n.startsWith('0'))n='2'+n;open('https://wa.me/'+n,'_blank')}
+const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
+async function rxCanvas(x){
+ const p=pat(x.patient),bg=await loadImg(get('rxbg','rx-bg.jpg'));
+ const W=1240,H=1759,u=W/100,L=8*u,R=92*u,top=48*u,max=113*u,font='Arial,"IBM Plex Sans Arabic",sans-serif';
+ const cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+ g.fillStyle='#fff';g.fillRect(0,0,W,H);g.drawImage(bg,0,0,W,H);
+ const text=(t,X,Y,size,bold,dir,align,w)=>{g.fillStyle='#000';g.font=(bold?'bold ':'')+size+'px '+font;g.direction=dir;g.textAlign=align;g.fillText(t,X,Y,w)};
+ const line=(a,b,Y)=>{g.fillStyle='#ccc';g.fillRect(a,Y,b-a,2)};
+ [p.name,p.age?p.age+' سنة':p.months?p.months+' شهر':'',x.date.split('-').reverse().join('/')].forEach((t,n)=>text(t,27.5*u,[29.9,33,36.5][n]*u,2.6*u,false,'rtl','center',27*u));
+ const body=(size,paint)=>{let y=top;
+  const put=(t,bold,dir,align)=>{g.font=(bold?'bold ':'')+size+'px '+font;let row='';const rows=[];
+   for(const word of String(t).split(/\s+/).filter(Boolean)){const next=row?row+' '+word:word;if(row&&g.measureText(next).width>R-L){rows.push(row);row=word}else row=next}
+   if(row)rows.push(row);rows.forEach(r=>{y+=size*1.5;if(paint)text(r,align==='left'?L:R,y,size,bold,dir,align,R-L)})};
+  const rule=()=>{y+=size*.55;if(paint)line(L,R,y)};
+  x.rx.split('\n').filter(Boolean).forEach(l=>{const [n,...z]=l.split(' — ');put('- '+n,true,'ltr','left');if(z.length)put(z.join(' — '),false,'rtl','right');rule()});
+  [['مطلوب تحاليل:',x.labs],['مطلوب أشعة:',x.scans],['ممنوع:',x.warn]].forEach(([t,a])=>{if(!a?.length)return;y+=size*.5;put(t,true,'rtl','right');const ar=/[\u0600-\u06FF]/.test(a.join(''));put(a.join(ar?'، ':', '),false,ar?'rtl':'ltr','right')});
+  if(x.rxNote){y+=size*.5;x.rxNote.split('\n').forEach(l=>put(l,false,'rtl','right'))}
+  return y};
+ let size=2.7*u;while(body(size)>max&&size>1.5*u)size-=1;
+ if(body(size)>max)throw new Error('long');
+ body(size,true);return cv}
+async function whatsapp(x){
+ try{const cv=await rxCanvas(x),blob=await new Promise(ok=>cv.toBlob(ok,'image/jpeg',.92)),f=new File([blob],'rx-'+x.date+'.jpg',{type:'image/jpeg'});
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=f.name;a.click();alert('الصورة اتحفظت في Downloads. ابعتها من واتساب.')}
+ catch(e){alert(e.message==='long'?'الروشتة أطول من صفحة واحدة، قسمها على روشتتين.':'الصورة ما اتعملتش. افتح البرنامج والنت شغال وجرّب تاني.')}}
 const img=(k,f)=>get(k,f);
 function paper(){
  const [who,id]=pid.split('|'),x=data.visits.find(y=>y.id===id),p=pat(who);const back=()=>go('file',who);if(!x)return back();
- const r=el('div',null,v,'row');btn(r,'رجوع',back);btn(r,'طباعة / PDF',()=>print(),'p');btn(r,'واتساب',()=>whatsapp(x));
- const l=el('label',null,v,'chk'),plain=el('input',null,l);plain.type='checkbox';plain.checked=get('plain','')==='1';l.append('طباعة من غير هيدر وفوتر (على ورق الروشتة الجاهز)');
+ const r=el('div',null,v,'row');btn(r,'رجوع',back);btn(r,'طباعة / PDF',()=>print(),'p');btn(r,'إرسال صورة',()=>whatsapp(x));
+ btn(v,'فتح شات المريض على واتساب',()=>openChat(x),'wide');
+ const l=el('label',null,v,'chk'),plain=el('input',null,l);plain.type='checkbox';plain.checked=get('plain','')==='1';l.append('طباعة من غير التصميم (على ورق الروشتة الجاهز)');
  el('small','في شاشة الطباعة اختار مقاس A5 وبدون هوامش.',v);
  const d=el('div',null,el('div',null,v,'sheet'));d.id='paper';d.className=plain.checked?'plain':'';
  plain.onchange=()=>{d.className=plain.checked?'plain':'';try{localStorage.setItem('plain',plain.checked?'1':'')}catch(e){}};
- const pic=(cls,src)=>{const i=el('img',null,d,cls);i.alt='';i.src=src};pic('hd',img('rxhead','rx-head.jpg'));pic('ft',img('rxfoot','rx-foot.jpg'));
- const w=el('div',null,d,'who');for(const [k,t] of [['Name',p.name],['Age',p.age?p.age+' سنة':p.months?p.months+' شهر':''],['Date',x.date.split('-').reverse().join('/')]]){const row=el('div',null,w);el('b',k+' :',row);el('span',t,row).dir='auto'}
+ const bg=el('img',null,d,'bg');bg.alt='';bg.src=img('rxbg','rx-bg.jpg');
+ [p.name,p.age?p.age+' سنة':p.months?p.months+' شهر':'',x.date.split('-').reverse().join('/')].forEach((t,i)=>{const w=el('div',t,d,'who');w.dir='auto';w.style.top=[27.1,30.2,33.7][i]+'cqw'});
  const body=el('div',null,d,'body');
  x.rx.split('\n').filter(Boolean).forEach(line=>{const [n,...z]=line.split(' — '),m=el('div',null,body,'med');el('b','- '+n,m).dir='ltr';if(z.length)el('div',z.join(' — '),m)});
  extras(x).forEach(t=>{const i=t.indexOf(': '),b=el('div',null,body,'ext');el('b',t.slice(0,i+1)+' ',b);el('bdi',t.slice(i+2),b)});if(x.rxNote)el('div',x.rxNote,body,'ext pre');
@@ -292,10 +318,10 @@ function money(){
 function settings(){
  el('h2','الإعدادات',v);
  const text=(k,label,def)=>{const c=card(),i=field(c,label,'area',get(k,def));btn(c,'حفظ',()=>{try{localStorage.setItem(k,i.value);alert('اتحفظ');draw()}catch(e){alert('الحفظ ما تمش')}},'wide')};
- text('cname','اسم العيادة','دكتور عماد الصباغ');text('head','اسم الدكتور في رسالة الواتساب',get('cname','دكتور عماد الصباغ'));
- const pics=card('صورة الهيدر والفوتر');for(const [k,t] of [['rxhead','صورة الهيدر'],['rxfoot','صورة الفوتر']]){el('label',t,pics);const f=el('input',null,pics);f.type='file';f.accept='image/*';
-  f.onchange=async()=>{try{const b=await createImageBitmap(f.files[0]),w=Math.min(1500,b.width),cv=el('canvas');cv.width=w;cv.height=Math.round(b.height*w/b.width);const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,cv.height);g.drawImage(b,0,0,w,cv.height);localStorage.setItem(k,cv.toDataURL('image/jpeg',.9));alert('اتحفظت')}catch(e){alert('الصورة ما اتحفظتش')}}}
- btn(pics,'رجوع للصور الأصلية',()=>{localStorage.removeItem('rxhead');localStorage.removeItem('rxfoot');alert('تم')},'wide');
+ text('cname','اسم العيادة','دكتور عماد الصباغ');
+ const pics=card('تصميم الروشتة');for(const [k,t] of [['rxbg','صورة صفحة الروشتة كاملة (A5)']]){el('label',t,pics);const f=el('input',null,pics);f.type='file';f.accept='image/*';
+  f.onchange=async()=>{try{const b=await createImageBitmap(f.files[0]),w=Math.min(1748,b.width),cv=el('canvas');cv.width=w;cv.height=Math.round(b.height*w/b.width);const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,cv.height);g.drawImage(b,0,0,w,cv.height);localStorage.setItem(k,cv.toDataURL('image/jpeg',.85));alert('اتحفظت')}catch(e){alert('الصورة ما اتحفظتش')}}}
+ btn(pics,'رجوع للتصميم الأصلي',()=>{localStorage.removeItem('rxbg');alert('تم')},'wide');
  text('branches','الفروع (كل فرع في سطر)','النهضة\nالعامرية');text('hist','قائمة التاريخ المرضي',lists.hist);text('surg','قائمة العمليات',lists.surg);
  text('labs','مجموعات التحاليل (المجموعة: تحليل, تحليل)',DEF.labs);text('scans','مجموعات الأشعة (المجموعة: أشعة, أشعة)',DEF.scans);text('warn','قائمة الممنوعات (كل واحد في سطر)',DEF.warn);
  const c=card('الخدمات والأسعار'),saveAll=a=>{write('services',a.map((x,i)=>({id:x.id||'s'+Date.now().toString(36)+i,name:x.name,price:x.price})))};
@@ -325,6 +351,6 @@ function draw(){
 $('#menu').onclick=openMenu;$('#sh').onclick=shut;
 $('#role').onclick=()=>{if(role==='doc')role='sec';else{const pin=get('pin',''),t=prompt(pin?'الرقم السري للدكتور':'اختار رقم سري للدكتور');if(!t)return;if(!pin)localStorage.setItem('pin',t);else if(t!==pin)return alert('الرقم غلط');role='doc'}draft=null;go('home')};
 addEventListener('storage',()=>{load();if(!v.querySelector('textarea,input'))draw()});
-load();draw();loadDB();['rx-head.jpg','rx-foot.jpg'].forEach(u=>new Image().src=u);if(broken)alert('تعذر قراءة البيانات، الحفظ متوقف.');
+load();draw();loadDB();new Image().src='rx-bg.jpg';if(broken)alert('تعذر قراءة البيانات، الحفظ متوقف.');
 navigator.serviceWorker?.register('sw.js');
 </script></body></html>
