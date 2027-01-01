@@ -19,6 +19,12 @@ button{cursor:pointer}.p,nav [aria-current=true]{background:var(--acc);color:var
 form{display:grid;gap:8px;margin-bottom:16px}
 .row{background:var(--card);border-bottom:1px solid var(--line);padding:10px;display:flex;justify-content:space-between;gap:8px;align-items:center;white-space:pre-wrap;overflow-wrap:anywhere}
 small,#msg{color:var(--mute)}
+#mb{margin-bottom:8px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}.card h2{margin:0 0 8px}
+nav svg{display:block;margin:auto;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8}nav button{font-size:.75rem}
+aside{position:fixed;top:0;bottom:0;right:0;width:80%;max-width:320px;background:var(--card);padding:calc(16px + env(safe-area-inset-top,0px)) 16px 16px;overflow:auto;transform:translateX(100%);visibility:hidden;z-index:3;transition:.2s}
+aside button{display:block;width:100%;margin:6px 0;text-align:start}aside [aria-current=true]{background:var(--acc);color:var(--on)}
+#sh{position:fixed;inset:0;background:#0007;z-index:2;display:none}.open aside{transform:none;visibility:visible}.open #sh{display:block}
+@media print{#mb,#role,aside,#sh{display:none!important}}
 </style></head><body><main>
 <h1>إدارة العيادة</h1><div id="msg" role="status">جاري تحميل البيانات…</div>
 <button id="role"></button><nav></nav><section id="v"></section></main>
@@ -121,4 +127,46 @@ const rb=$('#role'),label=()=>rb.textContent=role==='sec'?'السكرتارية 
 rb.onclick=()=>{if(role==='doc')role='sec';else{let pin=localStorage.getItem('pin');const t=prompt(pin?'الرقم السري للدكتور':'اختار رقم سري للدكتور');if(!t)return;if(!pin)localStorage.setItem('pin',t);else if(t!==pin)return alert('الرقم غلط');role='doc'}tab='home';label();render()};
 addEventListener('storage',()=>{load();render()});label();render();
 navigator.serviceWorker?.register('sw.js');
+const ic={home:'M3 11l9-8 9 8v10h-6v-6H9v6H3z',appts:'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',patients:'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c1-8 15-8 16 0',money:'M4 20V10M10 20V4M16 20v-7M2 20h20',more:'M4 6h16M4 12h16M4 18h16'};
+const clinic=()=>{try{return localStorage.getItem('cname')||'دكتور عماد الصباغ'}catch(e){return 'دكتور عماد الصباغ'}};
+const dr=el('aside',null,document.body),sh=el('div',null,document.body);dr.id='dr';sh.id='sh';
+const shut=()=>document.body.classList.remove('open');sh.onclick=shut;
+const mb=el('button','☰ القائمة');mb.id='mb';mb.onclick=()=>document.body.classList.add('open');$('h1').before(mb);
+const items=()=>[['home','الرئيسية'],...(role==='doc'?[['room','غرفة الطبيب']]:[]),['appts','الحجوزات'],['patients','المرضى'],...(role==='doc'?[['visits','الكشف والروشتة'],['labs','المعامل والتحاليل'],['scans','الأشعة']]:[]),['money',role==='doc'?'المالية والتقارير':'حسابات اليوم'],...(role==='doc'?[['settings','الإعدادات']]:[])];
+render=function(){
+ shut();$('h1').textContent=clinic();
+ dr.textContent='';el('h2',clinic(),dr);el('button','إغلاق ×',dr).onclick=shut;
+ for(const [k,t] of items()){const b=el('button',t,dr);b.setAttribute('aria-current',k===tab);b.onclick=()=>go(k)}
+ const n=$('nav');n.textContent='';
+ for(const [k,t] of [['home','الرئيسية'],['appts','الحجوزات'],['patients','المرضى'],['money','التقارير'],['more','المزيد']]){
+  const b=el('button',null,n);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+ic[k]+'"/></svg>';el('span',t,b);b.setAttribute('aria-current',k===tab);b.onclick=()=>k==='more'?mb.onclick():go(k)}
+ draw();
+};
+const old=draw;
+draw=function(){
+ if(!['home','room','settings'].includes(tab))return old();
+ const v=$('#v');v.textContent='';const t=today(),todays=data.appts.filter(x=>x.date===t).sort((a,b)=>a.time.localeCompare(b.time));
+ const card=h=>{const c=el('div',null,v);c.className='card';el('h2',h,c);return c};
+ const btn=(p,txt,fn,cls)=>{const b=el('button',txt,p);b.className=cls||'tile';b.onclick=fn;return b};
+ if(tab==='home'){
+  el('h2',(new Date().getHours()<12?'صباح الخير':'مساء الخير')+(role==='doc'?'، دكتور':''),v);
+  el('small',new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'}),v);
+  const a=card('ابدأ بالحجوزات');el('div','مواعيد النهارده: '+todays.length,a);btn(a,'الانتقال إلى الحجوزات',()=>go('appts'),'tile p');
+  const s=card('ابحث عن مريض'),i=el('input',null,s),out=el('div',null,s);i.placeholder='الاسم أو الموبايل';i.style.width='100%';
+  i.oninput=()=>{out.textContent='';if(i.value.trim())data.patients.filter(p=>(p.name+' '+(p.phone||'')).includes(i.value.trim())).slice(0,6).forEach(p=>btn(out,p.name+' '+(p.phone||''),()=>{q=p.name;go('patients')}))};
+  btn(s,'+ إضافة مريض',()=>go('patients',1));btn(s,'+ إضافة حجز',()=>go('appts',1));
+  const m=card('ملخص اليوم');el('div','الحجوزات: '+todays.length+'\nالمرضى المتواجدين: '+todays.filter(x=>x.here==='نعم').length+'\nإجمالي المرضى: '+data.patients.length+'\nتحصيل اليوم: '+data.visits.filter(x=>x.date===t).reduce((s,x)=>s+Number(x.fee||0),0)+' جنيه',m).style.whiteSpace='pre-line';
+ }else if(tab==='room'&&role==='doc'){
+  el('h2','مرضى النهارده',v);if(!todays.length)el('small','مفيش حجوزات النهارده.',v);
+  todays.forEach(x=>{const c=card(x.time+'  '+name(x.patient));el('div',[x.service,x.here==='نعم'?'متواجد':''].filter(Boolean).join('، '),c);btn(c,'بدء الكشف',()=>{go('visits',1);const s=$('#v select[name=patient]');if(s)s.value=x.patient},'tile p')});
+ }else if(tab==='settings'&&role==='doc'){
+  const a=card('اسم العيادة'),i=el('input',null,a);i.value=clinic();btn(a,'حفظ الاسم',()=>{localStorage.setItem('cname',i.value.trim());render()});
+  btn(card('الرقم السري'),'تغيير الرقم السري',()=>{const p=prompt('الرقم السري الجديد');if(p){localStorage.setItem('pin',p);alert('اتغير')}});
+  const b=card('النسخ الاحتياطي');btn(b,'حفظ نسخة احتياطية',()=>{const l=el('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));l.download='clinic-'+t+'.json';l.click()});
+  el('div','استرجاع نسخة:',b);const f=el('input',null,b);f.type='file';f.accept='.json,application/json';
+  f.onchange=async()=>{try{const x=JSON.parse(await f.files[0].text());if(!Array.isArray(x.patients)||Object.keys(data).some(c=>x[c]&&!Array.isArray(x[c])))throw 0;
+   if(!confirm('البيانات الحالية على الجهاز هتتبدل بالنسخة دي. تكمل؟'))return;localStorage.setItem('clinic',JSON.stringify(x));load();broken=false;ready=true;render();alert('تم الاسترجاع')}catch(e){alert('الملف ده مش نسخة احتياطية صالحة')}};
+ }else{tab='home';draw()}
+};
+render();
 </script></body></html>
