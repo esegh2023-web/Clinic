@@ -58,6 +58,7 @@ const branches=()=>get('branches','النهضة\nالعامرية').split('\n').
 const services=()=>data.services.length?data.services:['كشف','استشارة','متابعة','متابعة محلول','محلول كامل','محلول حديد','جلسة نفس','منظار معدة','منظار قولون','رسم قلب','تحليل سكر'].map(name=>({name,price:''}));
 const lists={hist:'السكر\nالضغط\nأمراض القلب\nالربو\nحساسية صدر\nحساسية أنف\nحساسية جلدية\nأمراض الكلى\nأمراض الكبد\nفيروس بي\nالدرن (TB)\nجلطة بالمخ\nقصور بشرايين القلب\nSLE\nR.A\nFMF\nمدخن',surg:'الزائدة\nالمرارة\nالفتق\nقلب مفتوح\nغضروف\nولادة قيصرية\nProstate\nRight mastectomy\nLeft mastectomy\nLeft nephrectomy\nCruciate ligament\nLiver transplantation\nESWL\nEVBL'};
 const list=k=>get(k,lists[k]).split('\n').filter(Boolean);
+try{if(!localStorage.getItem('pinreset1')){localStorage.removeItem('pin');localStorage.setItem('pinreset1','1')}}catch(e){}
 let device=null;try{device=JSON.parse(get('device','null'))}catch(e){}
 const curB=()=>device?.role==='sec'?device.branch:(device?.branch&&branches().includes(device.branch)?device.branch:'');
 const branchOf=x=>x.branch||pat(x.patient).branch||branches()[0];
